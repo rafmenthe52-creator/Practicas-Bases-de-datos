@@ -17,9 +17,9 @@
    an alphanumeric primary key (book_id)
 */
 typedef struct book {
-    char book_id[PK_SIZE ]; /* primary key */
-    size_t title_len; /* title length */
-    char *title; /* string to be saved in the database */
+   char book_id[PK_SIZE ]; /* primary key */
+   size_t title_len; /* title length */
+   char *title; /* string to be saved in the database */
 } Book;
 
 /* Note that in general a struct cannot be used to
@@ -28,8 +28,8 @@ typedef struct book {
 */
 
 typedef struct node {
-    char book_id[PK_SIZE];
-    int left, right, parent, offset;
+   char book_id[PK_SIZE];
+   int left, right, parent, offset;
 }Node;
 
 

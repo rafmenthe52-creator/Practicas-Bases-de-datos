@@ -158,8 +158,112 @@ bool findKey(const char *bookid, const char *indexName, int *nodeIDOrDataOffset)
   return false;
 }
 
-bool addIndexEntry(char * book_id,  int bookOffset, char const * indexName) {
-    return true;
+bool addIndexEntry(char *book_id,  int bookOffset, char const * indexName) {
+  FILE *Index;
+  int root, deleted, nextDeleted, parentID = -1, nodeID;
+  Node newNode, parent;
+
+
+  if (book_id == NULL || indexName == NULL)
+    return false;
+
+  if (findKey(book_id, indexName, &parentID))   /* Para sacar parentID si existe y chequear los duplicados*/
+    return false;
+
+  /* Inicializar nodos */
+  memcpy(newNode.book_id, book_id, PK_SIZE);
+  newNode.left = -1;
+  newNode.right = -1;
+  newNode.parent = parentID;
+  newNode.offset = bookOffset;
+
+  /* Abrir archivo. Después leer la raiz y el primer borrado */
+  Index = fopen(indexName, "r+b");
+  if (Index = NULL)
+    return false;
+
+  if (fread(&root, sizeof(int), 1, Index) != 1 || fread(&deleted, sizeof(int), 1, Index) != 1)
+  {
+    fclose(Index);
+    return false;
+  }
+
+  if (deleted == -1)
+  {
+    fseek(Index, 0, SEEK_END);
+    nodeID = (ftell(Index) - INDEX_HEADER_SIZE) / sizeof(Node); /* Sacar el Id del nodo, que es basciamente su posicion medida en nodos */
+  }
+  else
+  {
+    nodeID = deleted;
+
+    /* Ir al siguiente borrado para leerlo y actualizar el valor de deleted al del siguiente borrado,
+    si no hay ningun siguiente se actualizará a uno porque es lo que pondra en el siguiente borrado*/
+    fseek(Index, INDEX_HEADER_SIZE + nodeID * sizeof(Node), SEEK_SET);
+
+    if (fread(&nextDeleted, sizeof(int), 1, Index) != 1)
+    {
+      fclose(Index);
+      return false;
+    }
+
+    /* Localizarse a deleted */
+    fseek(Index, PK_SIZE, SEEK_SET);
+
+    if (fwrite(&nextDeleted, sizeof(int), 1, Index) != 1)
+    {
+      fclose(Index);
+      return false;
+    }
+  }
+
+  /* Escribir el Nodo nuevo*/
+  fseek(Index, INDEX_HEADER_SIZE + nodeID * sizeof(Node), SEEK_SET);
+
+  if (fwrite(&newNode, sizeof(Node), 1, Index) != 1)
+  {
+    fclose(Index);
+    return false;
+  }
+
+  /*actualizar root y sino actualizar los nodos anteriores para meter el nodo en el arbol */
+  if (root == -1)
+  {
+    fseek(Index, 0, SEEK_SET);
+
+    if (fwrite(&nodeID, sizeof(int), 1, Index) != 1)
+    {
+      fclose(Index);
+      return false;
+    }
+  }
+  else
+  {
+    fseek(Index, INDEX_HEADER_SIZE + parentID * sizeof(Node), SEEK_SET);
+
+    if (fread(&parent, sizeof(Node), 1, Index) != 1)
+    {
+      fclose(Index);
+      return false;
+    }
+
+    if (memcmp(book_id, parent.book_id, PK_SIZE) < 0)
+      parent.left = nodeID;
+    else
+      parent.right = nodeID;
+
+    fseek(Index, INDEX_HEADER_SIZE + parentID * sizeof(Node), SEEK_SET);
+
+    if (fwrite(&parent, sizeof(Node), 1, Index) != 1)
+    {
+      fclose(Index);
+      return false;
+    }
+  }
+
+  fclose(Index);
+
+  return true;
 }
 
 bool addTableEntry (Book *book, const char *dataName, const char *indexName )
