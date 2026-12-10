@@ -20,13 +20,11 @@ bool createTable(const char *tableName)
 
   if (f == NULL)
   {
-    /* Create the file if it doesn't exist */
     f = fopen(tableName, "wb");
 
     if (f == NULL)
       return false;
 
-    /* Initialize header */
     if (fwrite(&firstDeleted, sizeof(int), 1, f) != 1)
     {
       fclose(f);
