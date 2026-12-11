@@ -1,0 +1,35 @@
+CC = gcc
+CFLAGS = -Wall -Wextra -pedantic -std=c99 -g
+
+EXE = programa
+MAIN = main.c
+UTILS = utils.c
+OBJ = $(MAIN:.c=.o) $(UTILS:.c=.o)
+
+TEST_OBJ = tester.o $(UTILS:.c=.o) checkUtils.o checkCreateTable.o \
+           checkReplaceExtensionByIdx.o checkCreateIndex.o checkPrint.o \
+           checkFindKey.o checkAddIndexEntry.o
+
+.PHONY: all run test clean
+
+all: $(EXE)
+
+$(EXE): $(OBJ)
+	$(CC) $(CFLAGS) -o $@ $(OBJ)
+
+%.o: %.c utils.h
+	$(CC) $(CFLAGS) -c $< -o $@
+
+run: $(EXE)
+	./$(EXE)
+
+tester: $(TEST_OBJ)
+	$(CC) $(CFLAGS) -o $@ $(TEST_OBJ)
+
+$(filter-out $(UTILS:.c=.o),$(TEST_OBJ)): tester.h
+
+test: tester
+	./tester
+
+clean:
+	rm -f *.o $(EXE) tester
