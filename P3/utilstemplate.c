@@ -2,18 +2,37 @@
 
 int no_deleted_registers = NO_DELETED_REGISTERS;
 
-void replaceExtensionByIdx(const char *fileName, char * indexName) {
+void replaceExtensionByIdx(const char *fileName, char *indexName)
+{
+  int len;
+
+  if (fileName == NULL || indexName == NULL)
     return;
+
+  len = strlen(fileName);
+
+  if (len < 4)
+    return;
+
+  strcpy(indexName, fileName);
+  strcpy(indexName + len - 3, "idx");
 }
 
 
 bool createTable(const char *tableName)
 {
   FILE *f;
-  int firstDeleted = -1, len = strlen(tableName);
+  int firstDeleted = -1, len;
 
-  if (tableName == NULL || len < 4 || strcmp(tableName + len - 4, ".dat") != 0)
+  if (tableName == NULL)
     return false;
+
+  len = strlen(tableName);
+
+  if (len < 4 || strcmp(tableName + len - 4, ".dat") != 0)
+    return false;
+
+  char indexName[len + 1];
 
   /* Try opening the existing file */
   f = fopen(tableName, "rb");
@@ -31,55 +50,98 @@ bool createTable(const char *tableName)
       return false;
     }
   }
+
+  if (fclose(f) != 0)
+    return false;
+
+  replaceExtensionByIdx(tableName, indexName);
+
+  return createIndex(indexName);
 }
 
-bool createIndex(const char *tableName)
+bool createIndex(const char *indexName)
 {
   FILE *f;
-  char indexName[260];
   int header[2] = {-1, -1};
-  int len;
 
-  if (tableName == NULL)
+  if (indexName == NULL)
     return false;
 
-  len = strlen(tableName);
-
-  if (len < 4 || strcmp(tableName + len - 4, ".dat") != 0)
-    return false;
-
-  strcpy(indexName, tableName);
-  strcpy(indexName + len - 4, ".idx");
-
-  /* Check if index already exists */
+  /* Comprobar si el fichero ya existe */
   f = fopen(indexName, "rb");
 
+  if (f != NULL)
+    return fclose(f) == 0;
+
+  /* Crear el fichero de indices */
+  f = fopen(indexName, "wb");
+
   if (f == NULL)
+    return false;
+
+  if (fwrite(header, sizeof(int), 2, f) != 2)
   {
-    /* Create index file */
-    f = fopen(indexName, "wb");
-
-    if (f == NULL)
-      return false;
-
-    if (fwrite(header, sizeof(int), 2, f) != 2)
-    {
-      fclose(f);
-      return false;
-    }
+    fclose(f);
+    return false;
   }
 
   return fclose(f) == 0;
 }
 
 void printnode(size_t _level, size_t level,
-               FILE * indexFileHandler, int node_id, char side) {
+               FILE *indexFileHandler, int node_id, char side)
+{
+  Node node;
+
+  if (node_id == -1 || _level > level)
     return;
+
+  /* Localizar el nodo en el fichero */
+  if (fseek(indexFileHandler, INDEX_HEADER_SIZE + node_id * sizeof(Node), SEEK_SET) != 0)
+    return;
+
+  /* Leer el nodo */
+  if (fread(&node, sizeof(Node), 1, indexFileHandler) != 1)
+    return;
+
+  for (size_t i = 0; i < _level; i++)
+    printf("    ");
+
+  if (_level != 0)
+    printf("%c ", side);
+
+  /* Imprimir el nodo */
+  printf("%.4s (%d): %d\n", node.book_id, node_id, node.offset);
+
+
+  printnode(_level + 1, level, indexFileHandler, node.left, 'l');
+  printnode(_level + 1, level, indexFileHandler, node.right, 'r');
 }
 
-void printTree(size_t level, const char * indexName)
+void printTree(size_t level, const char *indexName)
 {
+  FILE *Index;
+  int root;
+
+  if (indexName == NULL)
     return;
+
+  Index = fopen(indexName, "rb");
+
+  if (Index == NULL)
+    return;
+
+  /* Leer el identificador de la raiz */
+  if (fread(&root, sizeof(int), 1, Index) != 1)
+  {
+    fclose(Index);
+    return;
+  }
+
+  /* Imprimir el arbol recursivamente */
+  printnode(0, level, Index, root, ' ');
+
+  fclose(Index);
 }
 
 bool findKey(const char *bookid, const char *indexName, int *nodeIDOrDataOffset)
@@ -177,7 +239,7 @@ bool addIndexEntry(char *book_id,  int bookOffset, char const * indexName) {
 
   /* Abrir archivo. Después leer la raiz y el primer borrado */
   Index = fopen(indexName, "r+b");
-  if (Index = NULL)
+  if (Index == NULL)
     return false;
 
   if (fread(&root, sizeof(int), 1, Index) != 1 || fread(&deleted, sizeof(int), 1, Index) != 1)
@@ -195,9 +257,8 @@ bool addIndexEntry(char *book_id,  int bookOffset, char const * indexName) {
   {
     nodeID = deleted;
 
-    /* Ir al siguiente borrado para leerlo y actualizar el valor de deleted al del siguiente borrado,
-    si no hay ningun siguiente se actualizará a uno porque es lo que pondra en el siguiente borrado*/
-    fseek(Index, INDEX_HEADER_SIZE + nodeID * sizeof(Node), SEEK_SET);
+    /* Ir al último borrado para leerlo y actualizar el valor de deleted al del siguiente borrado */
+    fseek(Index, INDEX_HEADER_SIZE + nodeID * sizeof(Node) + PK_SIZE, SEEK_SET);
 
     if (fread(&nextDeleted, sizeof(int), 1, Index) != 1)
     {
@@ -264,20 +325,25 @@ bool addIndexEntry(char *book_id,  int bookOffset, char const * indexName) {
   return true;
 }
 
-bool addTableEntry (Book *book, const char *dataName, const char *indexName )
+bool addTableEntry(Book *book, const char *dataName, const char *indexName)
 {
   FILE *Table;
   int nodeIDOrDataOffset, header, current;
-  int next, title_len;
+  int next, title_len, previous;
+  int bookOffset, newTitleLen, remaining, newDeleted;
 
-  if(book == NULL || dataName == NULL || indexName == NULL)
+  if (book == NULL || dataName == NULL || indexName == NULL)
     return false;
 
-  /* Check if already there*/
+  if (book->title == NULL)
+    return false;
+
+  /* Comprobar si el libro ya existe */
   if (findKey(book->book_id, indexName, &nodeIDOrDataOffset))
     return false;
 
   Table = fopen(dataName, "r+b");
+
   if (Table == NULL)
     return false;
 
@@ -287,31 +353,86 @@ bool addTableEntry (Book *book, const char *dataName, const char *indexName )
     return false;
   }
 
-  if (header != -1)
+  newTitleLen = (int) book->title_len;
+  current = header;
+  previous = -1;
+  bookOffset = -1;
+
+  /* Buscar un registro borrado suficientemente grande */
+  while (current != -1)
   {
-    current = header;
-    while (current != -1)
+    fseek(Table, current, SEEK_SET);
+
+    if (fread(&next, sizeof(int), 1, Table) != 1 || fread(&title_len, sizeof(int), 1, Table) != 1)
     {
-      fseek(Table, current, SEEK_SET);
-      fread(&next, PK_SIZE, 1, Table);
-      fread(&title_len,sizeof(int), 1, Table);
-      if (title_len >= book->title_len)
-      {
-        fseek(Table, current, SEEK_SET);
-        fwrite(book->book_id, PK_SIZE, 1, Table);
-        fwrite(book->title_len, sizeof(int), 1, Table);
-        fwrite(book->title, book->title_len, 1, Table);
-        /* Need to update deleted list */
-        addIndexEntry(&book->book_id, current, indexName);
-        return true;
-      }else
-        current = next; /*offset from deleted list is saved in book_id*/
+      fclose(Table);
+      return false;
     }
+
+    remaining = title_len - newTitleLen;
+
+    /* Comprobar si cabe el libro y se puede aprovechar el espacio */
+    if (remaining == 0 || remaining >= (int)(PK_SIZE + sizeof(int)))
+    {
+      bookOffset = current;
+
+      /* Si sobra espacio, crear otro registro borrado, para ver si se puede reutilizar el espacio sobrante */
+      if (remaining > 0) /* He estado pensando en solo crear otro registro si el espacio es mayor que 9 (4 ID + 4 size + 1 title), pero prefiero hacerlo con cero, porque los pequeños espacios entre 0 y 9 quedarían perdidos para siempre*/ 
+      {
+        newDeleted = current + PK_SIZE + sizeof(int) + newTitleLen;
+
+        remaining -= PK_SIZE + sizeof(int);
+
+        fseek(Table, newDeleted, SEEK_SET);
+
+        if (fwrite(&next, sizeof(int), 1, Table) != 1 || fwrite(&remaining, sizeof(int), 1, Table) != 1)
+        {
+          fclose(Table);
+          return false;
+        }
+
+        next = newDeleted;
+      }
+
+      /* Actualizar la lista de borrados */
+      if (previous == -1)
+        fseek(Table, 0, SEEK_SET);
+      else
+        fseek(Table, previous, SEEK_SET);
+
+      if (fwrite(&next, sizeof(int), 1, Table) != 1)
+      {
+        fclose(Table);
+        return false;
+      }
+
+      break;
+    }
+
+    previous = current;
+    current = next;
   }
 
-  fseek(Table, 0, SEEK_END);
-  fwrite(book->book_id, PK_SIZE, 1, Table);
-  fwrite(book->title_len, sizeof(int), 1, Table);
-  fwrite(book->title, book->title_len, 1, Table);
+  /* Si no hay espacio disponible, insertar al final*/
+  if (bookOffset == -1)
+  {
+    fseek(Table, 0, SEEK_END);
+    bookOffset = ftell(Table);
+  }
 
+  /* Escribir el nuevo libro */
+  fseek(Table, bookOffset, SEEK_SET);
+
+  if (fwrite(book->book_id, 1, PK_SIZE, Table) != PK_SIZE || fwrite(&newTitleLen, sizeof(int), 1, Table) != 1 ||
+      fwrite(book->title, 1, newTitleLen, Table) != newTitleLen)
+  {
+    fclose(Table);
+    return false;
+  }
+
+  if (fclose(Table) != 0)
+    return false;
+
+  /* Insertar el libro en el indice*/
+  return addIndexEntry(book->book_id, bookOffset, indexName);
 }
