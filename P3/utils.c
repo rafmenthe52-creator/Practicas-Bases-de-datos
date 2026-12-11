@@ -1,4 +1,5 @@
 #include "utils.h"
+#include <string.h>
 
 int no_deleted_registers = NO_DELETED_REGISTERS;
 

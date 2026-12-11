@@ -8,7 +8,7 @@ OBJ = $(MAIN:.c=.o) $(UTILS:.c=.o)
 
 TEST_OBJ = tester.o $(UTILS:.c=.o) checkUtils.o checkCreateTable.o \
            checkReplaceExtensionByIdx.o checkCreateIndex.o checkPrint.o \
-           checkFindKey.o checkAddIndexEntry.o
+           checkFindKey.o checkAddIndexEntry.o checkAddTableEntry.o
 
 .PHONY: all run test clean
 
